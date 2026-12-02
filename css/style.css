@@ -186,3 +186,69 @@ canvas { image-rendering: auto; }
   .panel { padding: 20px 18px; }
   .btn.choice { min-width: 7em; }
 }
+
+/* ---------------------------------------------------------------- V2 : tutoriel, alerte, rappel */
+
+.tuto-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 30px; align-items: start; }
+@media (max-width: 800px) { .tuto-grid { grid-template-columns: 1fr; } }
+.tuto-grid p { margin: 0.3em 0; }
+.tuto-grid .demo { margin: 0.4em 0; }
+.tuto-grid .examples { margin: 0.4em 0 0; gap: 14px; justify-content: center; flex-wrap: nowrap; }
+.tuto-grid figcaption { max-width: 150px; font-size: 0.8rem; margin-top: 3px; }
+.tuto-grid .tip + .hint, .tuto-grid ~ .hint { margin: 0.5em 0 0; }
+.tuto-grid .demo figcaption { max-width: 330px; min-height: 2.8em; }
+.tuto-grid + .row { margin-top: 0.6em; }
+
+.legend { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { display: inline-block; width: 13px; height: 13px; border-radius: 3px; border: 1px solid #555; }
+.sw.white { background: #fff; }
+.sw.green { background: #22c55e; }
+.sw.yellow { background: #f5c400; }
+.g { color: #15803d; font-weight: 700; }
+
+.tip {
+  margin: 0.6em 0 0.2em;
+  padding: 8px 16px;
+  border-left: 6px solid #22c55e;
+  border-radius: 8px;
+  background: #effaf2;
+}
+.tip p { margin: 0.35em 0; }
+
+.note { text-align: center; font-size: 0.88rem; font-style: italic; color: var(--muted); margin-top: 0.7em; }
+
+/* Alerte d'appui anticipé : cadre rouge vif plein écran + bandeau. */
+.alert {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+.alert::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 18px #ef4444, inset 0 0 110px 36px rgba(239, 68, 68, 0.55);
+  animation: alert-flash 0.3s ease-in-out 5;
+}
+.alert.hidden { display: none; }
+.alert .banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 94vw;
+  padding: 12px 26px;
+  border: 3px solid #fff1f0;
+  border-radius: 12px;
+  background: #ef4444;
+  color: #fff;
+  font-size: clamp(1.05rem, 2.4vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+.alert .banner strong { font-weight: 900; letter-spacing: 0.04em; }
+@keyframes alert-flash { 50% { opacity: 0.45; } }

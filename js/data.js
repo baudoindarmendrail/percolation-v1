@@ -19,7 +19,7 @@
     'inversion', 'reversible', 'mode', 'fenetre', 'plein_ecran',
     // chronométrie (ms ; *_ms relatifs au début de l'animation, *_epoch_ms absolus)
     't_debut_epoch_ms', 't_c_prevu_ms', 't_c_affiche_ms', 't_c_epoch_ms', 't_rep_ms', 't_rep_epoch_ms',
-    'rt_ms', 'rt_prevu_ms', 'statut',
+    'rt_ms', 'rt_prevu_ms', 'statut', 'penalite_ms',
     // vagues 8-9
     'condition_2afc', 't_stop_prevu_ms', 't_stop_effectif_ms', 'duree_post_ms', 'percole_a_l_arret',
     'reponse_2afc', 'correct', 'rt_2afc_ms',

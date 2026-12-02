@@ -168,5 +168,30 @@
     return null;
   }
 
-  P.Percolation = { UnionFind, generateHistory, planTrial, stateAt, spanningPath, percolatesBFS };
+  /**
+   * Cellules actives appartenant à une composante connexe (adjacence par arête) qui touche le bord gauche
+   * ou le bord droit et compte au moins minSize cellules (aide visuelle du tutoriel). Renvoie un Uint8Array.
+   * À l'instant de percolation, la composante qui relie les deux bords est donc toujours marquée.
+   */
+  function edgeComponents(tiling, state, minSize) {
+    const n = tiling.n, { adjStart, adjList, left, right } = tiling;
+    const mask = new Uint8Array(n), seen = new Uint8Array(n), queue = new Int32Array(n);
+    for (let s = 0; s < n; s++) {
+      if (!state[s] || seen[s]) continue;
+      let head = 0, tail = 0, touches = false;
+      seen[s] = 1; queue[tail++] = s;
+      while (head < tail) {
+        const c = queue[head++];
+        if (left[c] || right[c]) touches = true;
+        for (let k = adjStart[c]; k < adjStart[c + 1]; k++) {
+          const d = adjList[k];
+          if (state[d] && !seen[d]) { seen[d] = 1; queue[tail++] = d; }
+        }
+      }
+      if (touches && tail >= minSize) for (let i = 0; i < tail; i++) mask[queue[i]] = 1;
+    }
+    return mask;
+  }
+
+  P.Percolation = { UnionFind, generateHistory, planTrial, stateAt, spanningPath, percolatesBFS, edgeComponents };
 })(typeof window !== 'undefined' ? window : globalThis);

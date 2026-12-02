@@ -10,7 +10,7 @@
   const CONFIG = {
     // URL « /exec » du déploiement Web App de Google Apps Script (voir apps-script/Code.gs).
     APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyG7i9xVRfEC_cOCMc2caz9zHzE1wEmR_SoDVsEZ2rcxPZT_KufDI9OFBqbtw40fsyP/exec',
-    VERSION: '1.0.0',
+    VERSION: '2.0.0',
 
     // --- Géométrie et affichage ---
     ASPECT: 1.5,                 // largeur / hauteur du cadre
@@ -19,33 +19,39 @@
     MAX_DPR: 2,                  // plafond du devicePixelRatio (coût de rendu)
     EDGE_BAR_CSS_PX: 8,          // épaisseur des barres bleues marquant les bords gauche et droit
     KEEP_AREA_FRACTION: 0.4,     // une cellule coupée par le cadre est conservée si >= 40 % de son aire est visible
-    MASK_GRAIN_CSS_PX: 2,        // taille d'un « pixel » du masque de bruit (vague 9)
+    MASK_GRAIN_CSS_PX: 30,       // côté d'un bloc du masque aléatoire (vague 9) ; ≈ une cellule de la grille sur un écran 1366×768
 
     // --- Dynamique ---
     RATE: 0.06,                  // vitesse nette de remplissage : fraction des cellules activées par seconde
     REVERT_FRACTION: 0.2,        // vagues réversibles : part des événements qui sont des extinctions
 
     // --- Chronométrie ---
-    TRIAL_MAX_MS: 6000,
-    TC_MIN_MS: 3000,
-    TC_MAX_MS: 4500,
-    STOP_OFFSET_MS: 250,         // vagues 8-9 : arrêt à t_c - 250 ms ou t_c + 250 ms
-    POST_STOP_MS: 300,           // durée de l'écran noir / du masque
+    TRIAL_MAX_MS: 8000,          // durée maximale d'un essai de réaction (vagues 1-7)
+    TC_MIN_MS: 2500,             // t_c cible stratifié dans [TC_MIN_MS, TC_MAX_MS] : au moins 4 s de lecture après t_c
+    TC_MAX_MS: 4000,
+    STOP_OFFSET_MS: 500,         // vagues 8-9 : arrêt à t_c - 500 ms ou t_c + 500 ms
+    POST_STOP_MS: 120,           // durée de l'écran noir / du masque (arrondie à un nombre entier d'images : 116,7 ms à 60 Hz)
     PRE_TRIAL_MS: 700,           // cadre vide affiché avant chaque essai
     FEEDBACK_MS: 900,
+    PENALTY_MS: 1500,            // blocage et alerte rouge après un appui anticipé (statut « anticipe »)
     MIN_PANEL_MS: 600,           // délai avant qu'un écran d'instructions accepte une touche
 
     // --- Plan expérimental ---
     TRIALS_PER_WAVE: 8,
     PRACTICE_TRIALS: 2,
     SHOW_RT_FEEDBACK: true,      // affiche le temps de réaction après un essai réussi
+    GREEN_MIN_SIZE: 3,           // démonstration du tutoriel : taille minimale (en cellules) d'un bloc relié à un bord coloré en vert
+
+    // Rappel affiché avant les vagues 8 et 9 (texte modifiable ici).
+    ANTI_BIAS_NOTE: 'Les essais sont indépendants : ne cherchez pas à équilibrer vos réponses Oui/Non, fiez-vous uniquement à ce que vous avez vu.',
 
     UPLOAD_TIMEOUT_MS: 20000,
 
     COLORS: {
       background: '#808080',     // gris moyen : contraste égal avec le noir et le blanc
       edge: '#2f80ed',
-      highlight: '#f5c400'       // chemin montré pendant l'entraînement
+      highlight: '#f5c400',      // chemin montré pendant l'entraînement et à la fin de la démonstration
+      island: '#22c55e'          // blocs reliés à un bord : réservé à la démonstration du tutoriel
     }
   };
 
@@ -106,13 +112,13 @@
       id: 8, key: 'arret_ecran_noir', name: 'Arrêt sur image + mémoire iconique', mode: '2afc', post: 'black',
       tiling: { type: 'square', cols: 30 }, revert: 0, invert: false,
       title: 'Image arrêtée',
-      intro: 'L’animation va s’arrêter brusquement et l’écran deviendra noir. N’appuyez sur rien pendant l’animation. Répondez ensuite : <em>au moment de l’arrêt, un chemin blanc reliait-il les deux bords ?</em> <kbd>F</kbd> = NON, <kbd>J</kbd> = OUI. Prenez votre temps ; en cas de doute, donnez votre meilleure impression.'
+      intro: 'L’animation va s’arrêter brusquement et l’écran deviendra noir un très court instant. N’appuyez sur rien pendant l’animation. Répondez ensuite : <em>au moment de l’arrêt, un chemin blanc reliait-il les deux bords ?</em> <kbd>F</kbd> = NON, <kbd>J</kbd> = OUI. Prenez votre temps ; en cas de doute, donnez votre meilleure impression.'
     },
     {
       id: 9, key: 'arret_masque', name: 'Arrêt sur image + masquage visuel', mode: '2afc', post: 'mask',
       tiling: { type: 'square', cols: 30 }, revert: 0, invert: false,
       title: 'Image arrêtée et brouillée',
-      intro: 'Même tâche, mais au moment de l’arrêt l’image sera remplacée par une « neige » de points noirs et blancs. Répondez ensuite : un chemin blanc reliait-il les deux bords ? <kbd>F</kbd> = NON, <kbd>J</kbd> = OUI.'
+      intro: 'Même tâche, mais au moment de l’arrêt l’image sera remplacée un très court instant par un damier aléatoire de gros carrés noirs et blancs. Répondez ensuite : un chemin blanc reliait-il les deux bords ? <kbd>F</kbd> = NON, <kbd>J</kbd> = OUI.'
     }
   ];
 
