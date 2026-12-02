@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Expérience de perception visuelle : repérer l’apparition d’un chemin continu (percolation).">
+  <title>Voir un chemin — expérience de perception</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="stage" aria-hidden="true"></canvas>
+
+  <div id="overlay" class="overlay">
+    <div id="panel" class="panel">
+      <p>Chargement…</p>
+      <noscript><p class="error">Cette expérience nécessite JavaScript.</p></noscript>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Scripts classiques (pas de modules ES) : la page fonctionne aussi ouverte localement par double-clic. -->
+  <script src="js/config.js"></script>
+  <script src="js/rng.js"></script>
+  <script src="js/tilings.js"></script>
+  <script src="js/percolation.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/experiment.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
