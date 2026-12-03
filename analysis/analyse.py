@@ -6,7 +6,8 @@ Entrée : le CSV (ou le .xlsx) exporté depuis la feuille Google Sheets « Donne
 Sortie : tableaux imprimés dans le terminal et enregistrés en CSV dans le dossier --out.
 
 Étapes
-  1. Nettoyage : suppression des entraînements (vague 0), des essais « interrompu », des doublons d'envoi, des
+  1. Nettoyage : suppression des entraînements (vague 0), des essais « interrompu », des doublons d'envoi, des parties rejouées
+     (tentative > 1, sauf --toutes-tentatives), des
      participants incomplets (sauf --include-incomplete) et des essais exclus à la main (--exclude-trials).
   2. Vagues 1 à 7 (temps de réaction) : TR moyen/médian/écart-type des essais « reussi » (chemin présent à
      l'appui), répartition des statuts (reussi, reussi_apres_rupture, anticipe, rate), taux avec intervalle de
@@ -53,7 +54,7 @@ NUMERIC = [
     'n_cellules', 'inversion', 'reversible', 'plein_ecran', 't_c_prevu_ms', 't_c_affiche_ms', 't_rep_ms', 'rt_ms',
     'rt_prevu_ms', 'penalite_ms', 't_stop_prevu_ms', 't_stop_effectif_ms', 'duree_post_ms', 'percole_a_l_arret',
     'correct', 'rt_2afc_ms', 'densite_initiale', 'densite_tc', 'densite_reponse', 'n_evenements_tc',
-    'percole_a_la_reponse', 'duree_frame_ms', 'frames_lentes',
+    'percole_a_la_reponse', 'duree_frame_ms', 'frames_lentes', 'tentative', 'score_session',
 ]
 REQUIRED = ['participant_id', 'vague', 'essai_global', 'statut', 'mode']
 
@@ -90,6 +91,9 @@ def load(path):
             df[c] = df[c].astype('string').str.strip()
     if 'penalite_ms' not in df.columns:
         df['penalite_ms'] = np.nan
+    if 'tentative' not in df.columns:            # données antérieures au classement : une seule partie par participant
+        df['tentative'] = 1
+    df['tentative'] = df['tentative'].fillna(1)
     return df
 
 
@@ -102,8 +106,14 @@ def clean(df, args):
     if keys:
         df = df.sort_values(keys, kind='stable')
     n0 = len(df)
-    df = df.drop_duplicates(['participant_id', 'essai_global', 'vague'], keep='last')
+    # un participant peut avoir rejoué (tentative > 1) : une session = (participant_id, graine_session)
+    dup_keys = ['participant_id', 'graine_session', 'essai_global', 'vague'] if 'graine_session' in df.columns else ['participant_id', 'essai_global', 'vague']
+    df = df.drop_duplicates(dup_keys, keep='last')
     log.append(('doublons supprimés', n0 - len(df)))
+    if not args.toutes_tentatives:
+        n0 = len(df)
+        df = df[df['tentative'] == 1]
+        log.append(('parties rejouées (tentative > 1)', n0 - len(df)))
 
     if args.version:
         n0 = len(df)
@@ -321,8 +331,11 @@ def qc_tables(df):
         plein_ecran_pct=('plein_ecran', lambda s: 100 * s.mean()), versions=('version', lambda s: ','.join(sorted(set(s.dropna())))),
     ) if 'navigateur' in df.columns else None
     warnings = []
-    if tc.size and tc.max() > 1.5 * df['duree_frame_ms'].median():
-        warnings.append(f'écart t_c maximal ({tc.max():.1f} ms) supérieur à 1,5 période d\'image')
+    # t_c affiché − prévu est borné par la période d'image *du participant* (écrans 60/144 Hz mélangés)
+    per_frame = df.groupby('participant_id')['duree_frame_ms'].transform('median')
+    tc_all = (pd.to_numeric(df['t_c_affiche_ms'], errors='coerce') - pd.to_numeric(df['t_c_prevu_ms'], errors='coerce'))
+    if (tc_all > 1.5 * per_frame).any():
+        warnings.append(f"écart t_c supérieur à 1,5 période d'image du participant pour {int((tc_all > 1.5 * per_frame).sum())} essai(s)")
     if df['duree_frame_ms'].median() > 20:
         warnings.append(f"fréquence d'affichage < 50 Hz (période médiane {df['duree_frame_ms'].median():.1f} ms)")
     if (df['frames_lentes'] > 0).mean() > 0.25:
@@ -346,6 +359,9 @@ def main(argv=None):
                     help='TR minimal plausible en ms : les « reussi » plus rapides sont écartés des TR (défaut 0 = désactivé ; 150 est usuel)')
     ap.add_argument('--version', default=None, help="ne garder que cette version de l'expérience (préfixe, ex. 2 ou 2.0.0)")
     ap.add_argument('--groupe', default=None, help='ne garder que ce code groupe (ex. "#X24")')
+    ap.add_argument('--toutes-tentatives', action='store_true',
+                    help='garder les parties rejouées (tentative > 1) : par défaut seule la 1re partie de chaque participant est analysée '
+                         '(les suivantes ne sont pas indépendantes : apprentissage, recherche de record)')
     ap.add_argument('--include-incomplete', action='store_true', help='garder les participants n’ayant pas terminé (complet = 0)')
     ap.add_argument('--exclude-participants', type=lambda s: [x for x in s.split(',') if x], default=[],
                     help='identifiants à exclure, séparés par des virgules')
@@ -366,6 +382,20 @@ def main(argv=None):
     print('\n0. NETTOYAGE')
     for lab, n in log:
         print(f'  {lab:<52s} {n:>6d}')
+    if 'score_session' in df.columns and df['score_session'].notna().any():
+        n_sc = df.loc[df['score_session'].notna(), 'participant_id'].nunique()
+        print(f"  NB : {n_sc}/{df['participant_id'].nunique()} participants ont joué avec score et classement affichés "
+              "(contexte motivationnel différent des sessions sans score : à comparer avant de les regrouper).")
+    if args.toutes_tentatives and df['tentative'].max() > 1:
+        sg0 = df[(df['mode'] == 'rt') & df['statut'].isin(['reussi', 'reussi_apres_rupture', 'anticipe'])]
+        lc = pd.DataFrame({
+            'score': df.groupby(['participant_id', 'tentative'])['score_session'].max(),
+            'ecart_signe_median_ms': sg0.groupby(['participant_id', 'tentative'])['rt_ms'].median(),
+            'anticipations_%': 100 * df[df['mode'] == 'rt'].assign(a=lambda x: x['statut'].eq('anticipe')).groupby(['participant_id', 'tentative'])['a'].mean(),
+        }).round(1)
+        print('\n  Courbe d\'apprentissage par tentative (parties rejouées incluses)')
+        print(lc.to_string())
+        lc.to_csv(out / 'courbe_apprentissage.csv')
     print(f"  participants : {df['participant_id'].nunique()}  |  versions : "
           f"{', '.join(sorted(df['version'].dropna().unique())) if 'version' in df.columns else 'n.d.'}")
 
@@ -386,6 +416,24 @@ def main(argv=None):
     if args.min_rt > 0:
         print(f"  Essais « reussi » plus rapides que {args.min_rt:.0f} ms écartés des TR : {int(rt['trop_rapide'].sum())}")
     show('TR médian par participant et par vague (ms)', wide, 0, out, 'tr_median_par_participant')
+
+    # Écart signé t_rep − t_c (anticipations négatives incluses) : sans censure quand aucun essai n'est « rate »
+    sg = rt[rt['statut'].isin(['reussi', 'reussi_apres_rupture', 'anticipe'])]
+    signed = sg.pivot_table(index='participant_id', columns='vague', values='rt_ms', aggfunc='median')
+    show('Écart signé médian t_rep − t_c par participant et par vague (ms ; anticipations incluses, négatives)', signed, 0, out, 'ecart_signe_median')
+    print('\n  Médiane globale de l\'écart signé par vague : ' + ', '.join(
+        f"V{v} {g['rt_ms'].median():.0f}" for v, g in sg.groupby('vague')))
+    if len(signed) >= MIN_PARTICIPANTS_PAIRED and signed.dropna().shape[1] == len(RT_WAVES):
+        srows = []
+        for a, b, lab in CONTRASTS:
+            dd = (signed[a] - signed[b]).dropna()
+            srows.append({'contraste': lab, 'delta_ecart_signe_median_ms': dd.median(), 'n_participants_plus_rapides': int((dd < 0).sum()),
+                          'n': len(dd), 'p': stats.wilcoxon(dd).pvalue if (dd != 0).any() else np.nan})
+        sct = pd.DataFrame(srows).set_index('contraste')
+        sct['p_Holm'] = holm(sct['p'].fillna(1).tolist())
+        show('Contrastes sur l\'écart signé (Wilcoxon sur médianes individuelles ; Δ < 0 : plus rapide que la référence)', sct, 3, out, 'contrastes_ecart_signe')
+        fs = stats.friedmanchisquare(*[signed[c] for c in signed.columns])
+        print(f"\n  Friedman sur l'écart signé : χ²({signed.shape[1] - 1}) = {fs.statistic:.2f}, p = {fs.pvalue:.4f}")
 
     # pénalités (V2) : nombre de blocages de 1,5 s subis
     if rt['penalite_ms'].notna().any():

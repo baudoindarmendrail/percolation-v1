@@ -43,5 +43,39 @@
   /** Vrai pour un appui consécutif à l'apparition du chemin (avec ou sans rupture ultérieure). */
   const isDetected = (statut) => statut === 'reussi' || statut === 'reussi_apres_rupture';
 
-  P.Scoring = { classifyRt, classify2afc, isDetected };
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+  /**
+   * Score de session sur 1000 (formule détaillée dans js/config.js, constantes SCORE).
+   * @param trials lignes d'essais de la session (champs vague, mode, statut, rt_ms, correct) ; l'entraînement (vague 0) est ignoré
+   * @param cfg    configuration (SCORE, TRIALS_PER_WAVE)
+   */
+  function sessionScore(trials, cfg) {
+    const S = cfg.SCORE, nRt = 7 * cfg.TRIALS_PER_WAVE, nAfc = 2 * cfg.TRIALS_PER_WAVE;
+    const test = trials.filter((t) => t.vague > 0);
+    let speedSum = 0, early = 0, found = 0, good = 0;
+    const rts = [];
+    for (const t of test) {
+      if (t.mode === 'rt') {
+        if (t.statut === 'anticipe') early++;
+        else if (t.statut === 'reussi') {
+          found++;
+          rts.push(t.rt_ms);
+          if (t.rt_ms >= S.MIN_HUMAN_RT_MS) speedSum += clamp((S.RT_REF_MS - t.rt_ms) / (S.RT_REF_MS - S.RT_BEST_MS), 0, 1);
+        }
+      } else if (t.mode === '2afc' && t.correct === 1) good++;
+    }
+    const speed = S.SPEED_MAX * speedSum / nRt;
+    const accuracy = S.ACC_MAX * Math.max(0, 2 * good / nAfc - 1);
+    const penalty = S.EARLY_PENALTY * early;
+    rts.sort((a, b) => a - b);
+    return {
+      score: Math.round(clamp(speed + accuracy - penalty, 0, S.SPEED_MAX + S.ACC_MAX)),
+      vitesse: Math.round(speed), exactitude: Math.round(accuracy), penalites: Math.round(penalty),
+      n_anticipes: early, n_reussis: found, n_rt: nRt, n_correct: good, n_afc: nAfc,
+      rt_median: rts.length ? rts[rts.length >> 1] : null
+    };
+  }
+
+  P.Scoring = { classifyRt, classify2afc, isDetected, sessionScore };
 })(typeof window !== 'undefined' ? window : globalThis);

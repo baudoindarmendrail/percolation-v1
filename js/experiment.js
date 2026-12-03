@@ -145,6 +145,38 @@
     return t;
   }
 
+  // ================================================================ pseudo, classement
+
+  const PROFILE_KEY = 'percolation_profil';
+  function loadProfile() {
+    try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function saveProfile() {
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ id: session.id, pseudo: session.pseudo, tentative: session.tentative })); } catch (e) { /* stockage indisponible */ }
+  }
+
+  const fmtRt = (ms) => (ms === null || ms === undefined ? '–' : (ms / 1000).toFixed(2).replace('.', ',') + ' s');
+
+  function lbTable(data) {
+    if (!data.top.length) return '<p class="small">Aucun score pour l’instant : soyez le premier !</p>';
+    const rows = data.top.map((e) => `<tr class="${e.moi ? 'me' : ''}"><td>${e.rang}</td><td class="nm">${escapeHtml(e.pseudo)}</td>
+      <td>${escapeHtml(e.groupe || '')}</td><td class="sc">${e.score}</td><td>${fmtRt(e.rt_median_ms)}</td></tr>`).join('');
+    return `<table class="lb-table"><thead><tr><th>#</th><th>Pseudo</th><th>Groupe</th><th>Score</th><th>TR médian</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="small">${data.total} joueur${data.total > 1 ? 's' : ''} classé${data.total > 1 ? 's' : ''} · meilleure partie de chaque joueur.</p>`;
+  }
+
+  async function loadBoard(box, params) {
+    box.innerHTML = '<p class="small"><span class="spinner" aria-hidden="true"></span> Chargement du classement…</p>';
+    try {
+      const data = await Data.fetchLeaderboard(C.APPS_SCRIPT_URL, params, C.LEADERBOARD_TIMEOUT_MS);
+      box.innerHTML = lbTable(data);
+      return data;
+    } catch (err) {
+      box.innerHTML = `<p class="small err">Classement indisponible (${escapeHtml(err.message)}).</p>`;
+      return null;
+    }
+  }
+
   // ================================================================ accueil
 
   function welcome() {
@@ -164,17 +196,39 @@
             <label>Code groupe / événement <span class="opt">(facultatif)</span>
               <input id="in-group" type="text" maxlength="24" placeholder="#X24" spellcheck="false">
             </label>
+            ${C.LEADERBOARD ? `<label>Pseudo (pour le classement) <span class="opt">(facultatif)</span>
+              <input id="in-pseudo" type="text" maxlength="${C.PSEUDO_MAX}" placeholder="ex. Alice" spellcheck="false">
+            </label>` : ''}
           </div>
           <p class="error" id="err" role="alert"></p>
           ${touchOnly || small ? '<p class="warn">Un ordinateur avec clavier et un écran assez grand sont recommandés. Sur écran tactile, touchez l’écran au lieu d’appuyer sur Espace.</p>' : ''}
           <p class="small">Participation anonyme et volontaire. Sont enregistrés : votre âge, le code groupe, vos réponses et leurs temps,
             ainsi que la taille de votre écran et votre navigateur. Votre identifiant anonyme est
-            <strong>${session.id}</strong>. Vous pouvez arrêter à tout moment en fermant la page.</p>
-          <div class="row"><button type="submit" class="btn primary">Commencer en plein écran</button></div>
+            <strong id="id-shown">${session.id}</strong>.${C.LEADERBOARD ? ' Si vous saisissez un pseudo, il sera <strong>visible de tous dans le classement</strong> (à défaut, l’identifiant anonyme est utilisé).' : ''}
+            Vous pouvez arrêter à tout moment en fermant la page.</p>
+          <div class="row"><button type="submit" class="btn primary">Commencer en plein écran</button>
+            ${C.LEADERBOARD ? '<button type="button" class="btn" id="b-lb">Voir le classement</button>' : ''}</div>
+          ${C.LEADERBOARD ? '<div id="lb-box" class="lb hidden"></div>' : ''}
         </form>`);
       const form = $('#f-welcome'), ageIn = $('#in-age'), grpIn = $('#in-group'), err = $('#err');
       grpIn.value = preset;
       grpIn.addEventListener('blur', () => { grpIn.value = Data.cleanGroup(grpIn.value); });
+      const pseudoIn = $('#in-pseudo'), stored = loadProfile();
+      // même pseudo sur le même navigateur : même identifiant anonyme, tentative suivante (courbe d'apprentissage)
+      const sameAsStored = () => !!(stored && stored.pseudo && pseudoIn && Data.cleanPseudo(pseudoIn.value, C.PSEUDO_MAX).toLowerCase() === stored.pseudo.toLowerCase());
+      if (pseudoIn) {
+        if (stored && stored.pseudo) pseudoIn.value = stored.pseudo;
+        const syncId = () => { $('#id-shown').textContent = sameAsStored() ? stored.id : session.id; };
+        pseudoIn.addEventListener('input', syncId);
+        pseudoIn.addEventListener('blur', () => { pseudoIn.value = Data.cleanPseudo(pseudoIn.value, C.PSEUDO_MAX); syncId(); });
+        syncId();
+        const lbBtn = $('#b-lb'), lbBox = $('#lb-box');
+        lbBtn.addEventListener('click', () => {
+          const open = lbBox.classList.toggle('hidden') === false;
+          lbBtn.textContent = open ? 'Masquer le classement' : 'Voir le classement';
+          if (open) loadBoard(lbBox, {});
+        });
+      }
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         const age = Number(ageIn.value);
@@ -185,6 +239,10 @@
         }
         session.age = age;
         session.group = Data.cleanGroup(grpIn.value);
+        if (pseudoIn) {
+          session.pseudo = Data.cleanPseudo(pseudoIn.value, C.PSEUDO_MAX);
+          if (sameAsStored()) { session.id = stored.id; session.tentative = (stored.tentative || 1) + 1; }
+        }
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         session.wantFS = fsSupported();
         const p = session.wantFS ? enterFS() : Promise.resolve(false);   // appelé dans le geste de soumission
@@ -648,7 +706,22 @@
     </div>`;
   }
 
-  async function tryUpload() {
+  function scoreHtml(sc) {
+    const S = C.SCORE, per = (S.SPEED_MAX / sc.n_rt).toFixed(1).replace('.', ',');
+    return `<div class="score">
+      <div class="score-big"><b>${sc.score}</b><span>/ ${S.SPEED_MAX + S.ACC_MAX} points</span></div>
+      <div class="score-parts">
+        <span>Rapidité <b>+${sc.vitesse}</b> / ${S.SPEED_MAX}</span>
+        <span>Exactitude <b>+${sc.exactitude}</b> / ${S.ACC_MAX}</span>
+        <span class="neg">Appuis trop tôt <b>−${sc.penalites}</b> (${sc.n_anticipes})</span>
+      </div>
+      <p class="small">Rapidité : jusqu’à ${per} points par chemin repéré (maximum si vous réagissez en ${(S.RT_BEST_MS / 1000).toFixed(1).replace('.', ',')} s ou moins, zéro à ${(S.RT_REF_MS / 1000).toFixed(1).replace('.', ',')} s ou plus).
+        Exactitude : 0 point si vous répondez au hasard, ${S.ACC_MAX} si tout est juste. <strong>Chaque appui avant la fermeture du chemin coûte ${S.EARLY_PENALTY} points</strong> :
+        appuyer au hasard ne rapporte rien.</p>
+    </div>`;
+  }
+
+  async function tryUpload(onOk) {
     const status = $('#up-status'), actions = $('#up-actions');
     status.className = 'status';
     status.innerHTML = '<span class="spinner" aria-hidden="true"></span> Envoi des données en cours…';
@@ -658,29 +731,55 @@
       session.uploaded = true;
       try { localStorage.removeItem('percolation_' + session.id); } catch (e) { /* rien */ }
       status.className = 'status ok';
-      status.innerHTML = '✔ Données envoyées. Vous pouvez fermer cette page.';
+      status.innerHTML = '✔ Données envoyées.';
       actions.innerHTML = '<button class="btn link" id="b-csv">Télécharger une copie de mes réponses (CSV)</button>';
+      $('#b-csv').addEventListener('click', () => Data.downloadCSV(session));
+      if (onOk) await onOk();
     } catch (err) {
       status.className = 'status err';
       status.innerHTML = `⚠ L’envoi a échoué (${escapeHtml(err.message)}). Téléchargez le fichier ci-dessous et transmettez-le à l’expérimentateur.`;
       actions.innerHTML = '<button class="btn primary" id="b-csv">Télécharger le fichier CSV</button><button class="btn" id="b-retry">Réessayer l’envoi</button>';
-      $('#b-retry').addEventListener('click', () => tryUpload());
+      $('#b-retry').addEventListener('click', () => tryUpload(onOk));
+      $('#b-csv').addEventListener('click', () => Data.downloadCSV(session));
     }
-    $('#b-csv').addEventListener('click', () => Data.downloadCSV(session));
   }
 
+  /** Classement de fin de partie : position du joueur, Top 15, bouton « Rejouer ». Résout `onReplay` au clic. */
+  async function showEndBoard(onReplay) {
+    const box = $('#lb-end');
+    const data = await loadBoard(box, { pid: session.id, sid: String(session.seed) });
+    let head = '';
+    if (data && data.moi) {
+      const m = data.moi;
+      const note = m.record ? (m.meilleur_precedent === null ? 'Votre score de référence : à vous de le battre !' : '🏆 Nouveau record personnel (précédent : ' + m.meilleur_precedent + ').')
+        : 'Votre record : ' + m.meilleur_precedent + ' points.';
+      head = `<p class="rank"><b>Vous êtes n° ${m.rang}</b> sur ${m.total} joueur${m.total > 1 ? 's' : ''} (partie n° ${session.tentative}). ${note}</p>`;
+    }
+    head += '<div class="row"><button class="btn primary" id="b-replay">Rejouer pour battre mon record</button></div>';
+    box.insertAdjacentHTML('afterbegin', head);
+    $('#b-replay').addEventListener('click', () => onReplay());
+  }
+
+  /** Fin de partie : score, envoi, classement. Résout `true` si le joueur clique sur « Rejouer ». */
   async function finish() {
     session.complete = true;
+    const sc = P.Scoring.sessionScore(session.trials, C);
+    session.score = sc.score;
     session.backup();
     exitFS();
     renderer.fillScreen(C.COLORS.background);
     showPanel(`
       <h2>Merci pour votre participation !</h2>
+      ${scoreHtml(sc)}
       ${summaryHtml()}
+      ${C.LEADERBOARD ? '<div id="lb-end" class="lb"></div>' : ''}
       <div id="up-status" class="status"></div>
       <div class="row" id="up-actions"></div>
-      <p class="small">Identifiant anonyme : <strong>${session.id}</strong>${session.group ? ' · groupe ' + escapeHtml(session.group) : ''}</p>`);
-    await tryUpload();
+      <p class="small">Identifiant anonyme : <strong>${session.id}</strong>${session.group ? ' · groupe ' + escapeHtml(session.group) : ''}${session.pseudo ? ' · pseudo ' + escapeHtml(session.pseudo) : ''}</p>`, 'wide');
+    if (!C.LEADERBOARD) { await tryUpload(); return false; }
+    return new Promise((resolve) => {
+      tryUpload(async () => { saveProfile(); await showEndBoard(() => resolve(true)); });
+    });
   }
 
   // ================================================================ lancement
@@ -706,12 +805,21 @@
 
     await welcome();
     await tutorial();
-    const waves = P.WAVES.filter((w) => w.id > 0);
-    const order = RNG.shuffle(waves.map((w) => w.id), session.rand);
-    for (let k = 0; k < order.length; k++) {
-      await runBlock(waves.find((w) => w.id === order[k]), k, false, order.length);
+    for (;;) {
+      const waves = P.WAVES.filter((w) => w.id > 0);
+      const order = RNG.shuffle(waves.map((w) => w.id), session.rand);
+      for (let k = 0; k < order.length; k++) {
+        await runBlock(waves.find((w) => w.id === order[k]), k, false, order.length);
+      }
+      if (!(await finish())) break;
+      // « Rejouer » : même joueur (identifiant, pseudo, âge, groupe), nouvelle session (nouvelles graines), tentative + 1
+      const prev = session;
+      session = new Data.Session(C, { id: prev.id, pseudo: prev.pseudo, age: prev.age, group: prev.group, tentative: prev.tentative + 1 });
+      session.wantFS = fsSupported();
+      tilingCache.clear();                       // l'orientation du pavage de Penrose dépend de graine_session
+      hidePanel();
+      if (session.wantFS) await enterFS();       // appelé juste après le clic : geste utilisateur encore valide
     }
-    await finish();
   }
 
   function fatal(err) {

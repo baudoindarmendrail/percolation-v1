@@ -252,3 +252,22 @@ canvas { image-rendering: auto; }
 }
 .alert .banner strong { font-weight: 900; letter-spacing: 0.04em; }
 @keyframes alert-flash { 50% { opacity: 0.45; } }
+
+/* ---------------------------------------------------------------- pseudo, score, classement */
+
+.score { text-align: center; margin: 0.4em 0 0.8em; }
+.score-big { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+.score-big b { font-size: clamp(2.6rem, 8vw, 4rem); line-height: 1; color: #15803d; font-variant-numeric: tabular-nums; }
+.score-big span { font-size: 1.05rem; color: var(--muted); }
+.score-parts { display: flex; gap: 8px 20px; justify-content: center; flex-wrap: wrap; font-size: 0.95rem; margin: 0.4em 0; }
+.score-parts .neg b { color: #b91c1c; }
+.lb { margin: 0.6em 0; }
+.lb.hidden { display: none; }
+.lb-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin: 0.3em 0; }
+.lb-table th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 2px solid #d4d4d8; padding: 3px 8px; }
+.lb-table td { padding: 3px 8px; border-bottom: 1px solid #e4e4e7; font-variant-numeric: tabular-nums; }
+.lb-table td.nm { font-weight: 600; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-table td.sc { font-weight: 700; }
+.lb-table tr.me { background: #effaf2; outline: 2px solid #22c55e; }
+.rank { text-align: center; font-size: 1.05rem; margin: 0.5em 0; }
+.small.err { color: #b91c1c; }

@@ -9,7 +9,7 @@
 
   const CONFIG = {
     // URL « /exec » du déploiement Web App de Google Apps Script (voir apps-script/Code.gs).
-    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyG7i9xVRfEC_cOCMc2caz9zHzE1wEmR_SoDVsEZ2rcxPZT_KufDI9OFBqbtw40fsyP/exec',
+    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyYK827640QpNmAgENwdQGsDMRb_jD5qTWOeLA8MsBoKF--mEHaok4faVXkealFpNkh/exec',
     VERSION: '2.0.0',
 
     // --- Géométrie et affichage ---
@@ -46,6 +46,18 @@
     ANTI_BIAS_NOTE: 'Les essais sont indépendants : ne cherchez pas à équilibrer vos réponses Oui/Non, fiez-vous uniquement à ce que vous avez vu.',
 
     UPLOAD_TIMEOUT_MS: 20000,
+
+    // --- Pseudo, score et classement (n'altèrent pas les données scientifiques : colonnes ajoutées à la fin) ---
+    LEADERBOARD: true,           // false : ni pseudo, ni classement, ni bouton « Rejouer » (le score reste calculé)
+    LEADERBOARD_TIMEOUT_MS: 8000,
+    PSEUDO_MAX: 16,
+    // Score sur 1000 = rapidité (vagues 1-7) + exactitude (vagues 8-9) − pénalités d'appui anticipé, borné à [0 ; 1000].
+    //  rapidité   : SPEED_MAX × moyenne, sur les 56 essais, de clamp((RT_REF − TR)/(RT_REF − RT_BEST), 0, 1) pour un essai « reussi »
+    //               (TR < MIN_HUMAN_RT ne rapporte rien : un TR aussi court n'est pas une réaction) ; 0 pour tout autre statut
+    //  exactitude : ACC_MAX × max(0, 2 × (bonnes réponses / 16) − 1)  (le hasard rapporte 0)
+    //  pénalité   : EARLY_PENALTY points par appui anticipé (≈ 2,5 fois le gain moyen d'un bon essai)
+    // Ces constantes sont dupliquées dans apps-script/Code.gs (le serveur recalcule le score) : les modifier aux deux endroits.
+    SCORE: { SPEED_MAX: 600, ACC_MAX: 400, RT_BEST_MS: 300, RT_REF_MS: 2500, MIN_HUMAN_RT_MS: 150, EARLY_PENALTY: 25 },
 
     COLORS: {
       background: '#808080',     // gris moyen : contraste égal avec le noir et le blanc

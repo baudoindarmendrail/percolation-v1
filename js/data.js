@@ -25,7 +25,9 @@
     'reponse_2afc', 'correct', 'rt_2afc_ms',
     // état du stimulus
     'densite_initiale', 'densite_tc', 'densite_reponse', 'n_evenements_tc', 'percole_a_la_reponse',
-    'modalite_reponse', 'duree_frame_ms', 'frames_lentes'
+    'modalite_reponse', 'duree_frame_ms', 'frames_lentes',
+    // classement (ajoutées en fin de ligne : les colonnes ci-dessus sont inchangées)
+    'pseudo', 'score_session', 'tentative'
   ];
 
   function parseBrowser(ua) {
@@ -59,20 +61,31 @@
     return t ? '#' + t : '';
   }
 
+  /** Pseudo : lettres, chiffres, espace et . _ - ' ! ; 16 caractères au plus ; jamais de début « = + - @ » (formules de tableur). */
+  function cleanPseudo(s, max) {
+    return String(s || '')
+      .normalize('NFC').replace(/[^\p{L}\p{N} ._'!-]/gu, '').replace(/\s+/g, ' ')
+      .replace(/^[^\p{L}\p{N}]+/u, '').trim().slice(0, max || 16).trim();
+  }
+
   const TIME_ORIGIN = (typeof performance !== 'undefined' && performance.timeOrigin) || (Date.now() - performance.now());
   const r1 = (x) => (x === null || x === undefined || !isFinite(x) ? null : Math.round(x * 10) / 10);
   const r4 = (x) => (x === null || x === undefined || !isFinite(x) ? null : Math.round(x * 1e4) / 1e4);
   const epoch = (t) => (t === null || t === undefined ? null : r1(TIME_ORIGIN + t));
 
   class Session {
-    constructor(cfg) {
+    constructor(cfg, profile) {
       this.cfg = cfg;
-      this.id = P.RNG.participantId();
+      const pr = profile || {};
+      this.id = pr.id || P.RNG.participantId();
+      this.pseudo = pr.pseudo || '';          // saisi par le joueur (peut être vide)
+      this.tentative = pr.tentative || 1;     // n° de la partie pour cet identifiant (1 = première)
+      this.score = null;                      // score de session, calculé à la fin
       this.seed = P.RNG.cryptoUint32();
       this.rand = P.RNG.mulberry32(this.seed);
       this.startIso = new Date().toISOString();
-      this.age = null;
-      this.group = '';
+      this.age = pr.age === undefined ? null : pr.age;
+      this.group = pr.group || '';
       const ua = navigator.userAgent;
       this.env = {
         resolution_ecran: `${screen.width}x${screen.height}`,
@@ -87,6 +100,9 @@
       this.complete = false;
     }
 
+    /** Nom affiché dans le classement : le pseudo, à défaut l'identifiant anonyme. */
+    displayName() { return this.pseudo || this.id; }
+
     addTrial(row) {
       this.trials.push(Object.assign({
         participant_id: this.id, code_groupe: this.group, age: this.age,
@@ -97,7 +113,8 @@
 
     rows() {
       const complete = this.complete ? 1 : 0;
-      return this.trials.map((t) => COLUMNS.map((c) => (c === 'complet' ? complete : t[c] === undefined ? null : t[c])));
+      const extra = { complet: complete, pseudo: this.displayName(), score_session: this.complete ? this.score : null, tentative: this.tentative };
+      return this.trials.map((t) => COLUMNS.map((c) => (c in extra ? extra[c] : t[c] === undefined ? null : t[c])));
     }
 
     payload() {
@@ -148,6 +165,26 @@
     }
   }
 
+  /** Classement : GET sur l'URL /exec (paramètres facultatifs pid, sid = graine_session pour obtenir sa position). */
+  async function fetchLeaderboard(url, params, timeoutMs) {
+    if (!url) throw new Error('adresse du Google Apps Script non configurée');
+    const q = new URLSearchParams(Object.assign({}, params || {}, { _: Date.now() }));
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + q.toString(), { redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const js = JSON.parse(await res.text());
+      if (!js || js.status !== 'ok' || !Array.isArray(js.top)) throw new Error('classement indisponible (déploiement Apps Script à mettre à jour ?)');
+      return js;
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error('délai d’attente dépassé');
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** Envoi « au mieux » lors de la fermeture de la page (réponse ignorée). */
   function beacon(url, payload) {
     if (!url || !navigator.sendBeacon) return false;
@@ -168,5 +205,5 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
 
-  P.Data = { COLUMNS, Session, upload, beacon, downloadCSV, cleanGroup, parseBrowser, r1, r4, epoch };
+  P.Data = { COLUMNS, Session, upload, fetchLeaderboard, beacon, downloadCSV, cleanGroup, cleanPseudo, parseBrowser, r1, r4, epoch };
 })(typeof window !== 'undefined' ? window : globalThis);
